@@ -69,11 +69,16 @@ public class WebDriverEventHandler {
                 && caps.get(CAP_CHROME_LOGGING_PREFS) != null;
     }
     
+    public void beforeClose() {
+        reporter.takeScreenshotBeforeClose();
+    }
+
     /**
      * The driver is about to quit: record its engine on the running test now (its capabilities are still known),
      * then forget it, so later tests of this thread that use no driver are not stamped with it.
      */
     public void beforeQuit() {
+        reporter.takeScreenshotBeforeClose();
         try { reporter.addAutomationInfo(wrapper); } catch (Throwable ignore) { }
     }
 
@@ -218,6 +223,8 @@ public class WebDriverEventHandler {
 
     
     public void beforeFindElement(final AbstractLocator locator) {
+        if (WaitScope.isReported())     // the attempts of a wait are covered by the step of the wait
+            return;
         final String locatorDisplayName = this.getLocatorDisplayName(locator);
         final StepResult step = reporter.startStep(String.format("Find element %s",  locatorDisplayName));
         lastStepId = step != null ? step.getId() : null;
@@ -230,6 +237,8 @@ public class WebDriverEventHandler {
     }
 
     public void beforeFindElements(final AbstractLocator locator) {
+        if (WaitScope.isReported())
+            return;
         final String locatorDisplayName = this.getLocatorDisplayName(locator);
         final StepResult step = reporter.startStep(String.format("Find elements %s",  locatorDisplayName));
         lastStepId = step != null ? step.getId() : null;
@@ -313,6 +322,17 @@ public class WebDriverEventHandler {
 
     
     public void onException(final Throwable throwable, boolean takeScreenshot, boolean savePageSource) {
+        if (lastStepId == null && WaitScope.isActive()) {
+            // one failed attempt of a wait, which will usually try again: taking a screenshot every time would slow
+            // the test down, so take one only if the wait or the test is then reported as failed
+            if (takeScreenshot || savePageSource)
+                reporter.setScreenshotSupplierOnException(() -> {
+                    if (savePageSource)
+                        reporter.addPageSourceAttachment(wrapper.getPageSource(), false);
+                    return takeScreenshot ? wrapper.getScreenshot() : null;
+                });
+            return;
+        }
         String screenshot = null;
         String pageSource = null;
         // try to take a screenshot
@@ -331,6 +351,7 @@ public class WebDriverEventHandler {
             StepResult stepResult = reporter.failStep(lastStepId, throwable, screenshot);
             if (stepResult != null && pageSource != null)
                 reporter.addPageSourceAttachment(pageSource, stepResult);
+            lastStepId = null;
         }
         else {
             reporter.setScreenshotOnException(screenshot);

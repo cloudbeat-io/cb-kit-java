@@ -80,6 +80,7 @@ public class CbWebDriverListener implements WebDriverListener {
     @Override
     public void beforeClose(WebDriver driver) {
         WebDriverListener.super.beforeClose(driver);
+        eventHandler.beforeClose();
     }
 
     @Override

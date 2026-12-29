@@ -1,0 +1,5 @@
+<aspectj>
+    <aspects>
+        <aspect name="io.cloudbeat.selenium.aspect.WaitAspect"/>
+    </aspects>
+</aspectj>

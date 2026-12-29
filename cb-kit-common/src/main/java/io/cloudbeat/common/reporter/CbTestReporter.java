@@ -53,6 +53,8 @@ public class CbTestReporter {
     private final ThreadLocal<SuiteResult> lastSuiteResult = new ThreadLocal();
     private final ThreadLocal<Deque<StepResult>> startedStepsQueue = ThreadLocal.withInitial(ConcurrentLinkedDeque::new);
     private final ThreadLocal<String> lastScreenshotOnException = new ThreadLocal();
+    /** Takes the screenshot when a failure is reported; see {@link #setScreenshotSupplierOnException}. */
+    private final ThreadLocal<Supplier<String>> screenshotSupplierOnException = new ThreadLocal<>();
 
     public CbTestReporter(CbConfig config) {
         this.config = config;
@@ -282,6 +284,7 @@ public class CbTestReporter {
         if (displayName != null)
             newCase.setDisplayName(displayName);
         startedStepsQueue.remove();
+        screenshotSupplierOnException.remove();
         lastCaseResult.set(newCase);
         reportCaseStatus(newCase, Optional.empty(), null);
         reportRuntimeCaseStatus(newCase, startedSuite, RunStatusEnum.RUNNING);
@@ -364,12 +367,12 @@ public class CbTestReporter {
             // dropped. Attach it directly to this case instead (not via the ThreadLocal-based
             // addScreenshotAttachment helper, since lastCaseResult might not be `startedCase`
             // when endCase is reached via the fqn-lookup overload).
-            if (throwable != null && lastScreenshotOnException.get() != null) {
+            final String pendingScreenshot = throwable != null ? takePendingScreenshot() : null;
+            if (pendingScreenshot != null) {
                 Attachment screenshotAttachment = AttachmentHelper.prepareScreenshotAttachment(
-                        Base64.getDecoder().decode(lastScreenshotOnException.get()));
+                        Base64.getDecoder().decode(pendingScreenshot));
                 if (screenshotAttachment != null)
                     startedCase.addAttachment(screenshotAttachment);
-                lastScreenshotOnException.remove();
             }
             addAutomationInfo(startedCase);
             startedCase.end(status, throwable);
@@ -739,11 +742,12 @@ public class CbTestReporter {
         }
         // pop the step out from the stack
         startedStepsQueue.get().pop();
-        if (screenshot == null
-                && lastScreenshotOnException.get() != null
-                && throwable != null) {
-            stepResult.end(status, throwable, null, lastScreenshotOnException.get());
-            lastScreenshotOnException.remove();
+        if (screenshot == null && throwable != null) {
+            // the step ends now: taking the screenshot must not count as part of its duration
+            stepResult.end(status, throwable, null, null);
+            final String pendingScreenshot = takePendingScreenshot();
+            if (pendingScreenshot != null)
+                stepResult.setScreenShot(pendingScreenshot);
         }
         else
             stepResult.end(status, throwable, null, screenshot);
@@ -870,6 +874,41 @@ public class CbTestReporter {
 
     public void setScreenshotOnException(String base64Data) {
         this.lastScreenshotOnException.set(base64Data);
+        this.screenshotSupplierOnException.remove();
+    }
+
+    /**
+     * Like {@link #setScreenshotOnException}, but the screenshot is only taken if a step or the case is then reported
+     * as failed. For errors that are expected to repeat and often end well, such as each attempt of a wait.
+     */
+    public void setScreenshotSupplierOnException(final Supplier<String> screenshotSupplier) {
+        this.screenshotSupplierOnException.set(screenshotSupplier);
+        this.lastScreenshotOnException.remove();
+    }
+
+    /**
+     * Takes the screenshot of {@link #setScreenshotSupplierOnException} now, because the browser is about to be closed.
+     * Some frameworks (JUnit 4) report a failure only after the test has closed its browser.
+     */
+    public void takeScreenshotBeforeClose() {
+        if (screenshotSupplierOnException.get() != null)
+            setScreenshotOnException(takePendingScreenshot());
+    }
+
+    /** The screenshot waiting to be attached to the next reported failure, or null. */
+    private String takePendingScreenshot() {
+        final String screenshot = lastScreenshotOnException.get();
+        final Supplier<String> supplier = screenshotSupplierOnException.get();
+        lastScreenshotOnException.remove();
+        screenshotSupplierOnException.remove();
+        if (screenshot != null || supplier == null)
+            return screenshot;
+        try {
+            return supplier.get();
+        } catch (Throwable e) {
+            // best-effort - e.g. the browser is already closed
+            return null;
+        }
     }
 
     /**
@@ -885,7 +924,7 @@ public class CbTestReporter {
         try {
             String screenshot = screenshotSupplier.get();
             if (screenshot != null)
-                this.lastScreenshotOnException.set(screenshot);
+                setScreenshotOnException(screenshot);
         } catch (Throwable e) {
             // best-effort - never fail the test run because screenshot capture failed
         }
