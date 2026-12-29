@@ -957,7 +957,7 @@ public class CbTestReporter {
         CaseResult caseResult = lastCaseResult.get();
         if (caseResult == null)
             return;
-        OutputDataEntry dataEntry = new OutputDataEntry(name, data);
+        OutputDataEntry dataEntry = new OutputDataEntry(name, ReportValue.of(data));
         List<OutputDataEntry> outputDataList = caseResult.getContext().containsKey("resultData") ?
                 (List<OutputDataEntry>)caseResult.getContext().get("resultData") : new LinkedList<>();
         outputDataList.add(dataEntry);

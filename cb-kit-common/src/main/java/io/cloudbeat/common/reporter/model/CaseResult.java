@@ -1,6 +1,7 @@
 package io.cloudbeat.common.reporter.model;
 
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import io.cloudbeat.common.reporter.ReportValue;
 import io.cloudbeat.common.reporter.model.extra.hook.HookStepExtra;
 import io.cloudbeat.common.reporter.model.extra.hook.HookType;
 import io.cloudbeat.common.reporter.serializer.EpochTimeSerializer;
@@ -109,10 +110,7 @@ public class CaseResult implements IResultWithAttachment {
     }
 
     public void addTestAttribute(final String name, final Object value) {
-        if (testAttributes.containsKey(name))
-            testAttributes.replace(name, value);
-        else
-            testAttributes.put(name, value);
+        testAttributes.put(name, ReportValue.of(value));
     }
 
     public void addLogMessage(final LogMessage logMessage) {
