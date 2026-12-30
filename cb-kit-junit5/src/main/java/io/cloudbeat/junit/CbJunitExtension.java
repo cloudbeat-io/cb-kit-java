@@ -7,6 +7,7 @@ import io.cloudbeat.common.CbTestContext;
 import io.cloudbeat.common.config.CbConfig;
 import io.cloudbeat.common.helper.SelenoidHelper;
 import io.cloudbeat.common.reporter.CbTestReporter;
+import io.cloudbeat.common.reporter.ReportValue;
 import io.cloudbeat.common.reporter.model.CaseResult;
 import io.cloudbeat.common.reporter.model.StepResult;
 
@@ -246,7 +247,7 @@ public class CbJunitExtension implements
             if (startedCase != null && startedCase.getArguments() == null) {
                 addTestMethodParametersToCaseContext(startedCase, invocationContext);
                 List<String> argList = invocationContext.getArguments().stream()
-                        .map(x -> x != null ? x.toString() : null)
+                        .map(ReportValue::toText)
                         .collect(Collectors.toList());
                 if (argList.size() > 0)
                     startedCase.setArguments(argList);
@@ -267,7 +268,7 @@ public class CbJunitExtension implements
         for (int i=0; i<invocationContext.getExecutable().getParameters().length; i++) {
             Parameter reflectionParam = invocationContext.getExecutable().getParameters()[i];
             Object value = invocationContext.getArguments().get(i);
-            caseResultParams.put(reflectionParam.getName(), value);
+            caseResultParams.put(reflectionParam.getName(), ReportValue.of(value));
         }
         startedCase.getContext().put("params", caseResultParams);
     }
@@ -291,7 +292,7 @@ public class CbJunitExtension implements
             if (startedCase != null) {
                 addTestMethodParametersToCaseContext(startedCase, invocationContext);
                 List<String> argList = invocationContext.getArguments().stream()
-                        .map(x -> x != null ? x.toString() : null)
+                        .map(ReportValue::toText)
                         .collect(Collectors.toList());
                 if (argList.size() > 0)
                     startedCase.setArguments(argList);
