@@ -125,7 +125,7 @@ public class CaseResult implements IResultWithAttachment {
         if (failure != null)
             return TestStatus.FAILED;
         // determine case status by its children's status
-        boolean hasFailedStep = steps.stream().anyMatch(x -> x.status == TestStatus.FAILED);
+        boolean hasFailedStep = steps.stream().anyMatch(StepResult::failsParent);
         if (hasFailedStep)
             return TestStatus.FAILED;
         boolean hasAllSkippedSteps = !steps.isEmpty() && steps.stream().allMatch(x -> x.status == TestStatus.SKIPPED);
