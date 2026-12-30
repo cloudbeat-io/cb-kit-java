@@ -279,6 +279,8 @@ public final class PopulateDataHelper {
     }
 
     static void populateFromDataReceived(HarEntry harEntry, JSONObject params) throws JSONException {
+        if (harEntry.getResponse().getAdditional().containsKey("_error"))
+            return;     // what comes now is the browser's own error page
         long dataLength = params.has("dataLength") ?
                 params.getLong("dataLength") : 0;
         long contentSize = harEntry.getResponse().getContent().getSize() != null ?
@@ -308,6 +310,8 @@ public final class PopulateDataHelper {
     }
 
     static void populateOnLoadingFinished(HarEntry harEntry, JSONObject params) throws JSONException {
+        if (harEntry.getResponse().getAdditional().containsKey("_error"))
+            return;     // what comes now is the browser's own error page
         if (harEntry.getAdditional().containsKey("_requestTime") &&
                 harEntry.getAdditional().containsKey("__receiveHeadersEnd")) {
             double timestamp = params.getDouble("timestamp");

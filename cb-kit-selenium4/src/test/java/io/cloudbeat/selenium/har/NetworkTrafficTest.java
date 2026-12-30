@@ -75,6 +75,16 @@ class NetworkTrafficTest {
     }
 
     @Test
+    void theBrowsersErrorPageIsNotPartOfAFailedRequest() {
+        final HarLog pageLoad = traffic.ofPageLoad(log(request("1", "/page"), failed("1", "net::ERR_CONNECTION_REFUSED"),
+                event("Network.dataReceived", "\"requestId\":\"1\",\"timestamp\":4,\"dataLength\":184895"),
+                event("Network.loadingFinished", "\"requestId\":\"1\",\"timestamp\":4,\"encodedDataLength\":184895")));
+
+        assertEquals(Arrays.asList("/page 0 net::ERR_CONNECTION_REFUSED"), summary(pageLoad));
+        assertEquals(0, pageLoad.getEntries().get(0).getResponse().getContent().getSize());
+    }
+
+    @Test
     void aCallAnsweredAfterThePageLoadIsNotLost() {
         final HarLog pageLoad = traffic.ofPageLoad(log(
                 request("1", "/page"), response("1", 200, "," + TIMING), request("2", "/api/cart")));
