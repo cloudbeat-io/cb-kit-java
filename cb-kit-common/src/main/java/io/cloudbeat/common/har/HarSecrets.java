@@ -41,7 +41,8 @@ public final class HarSecrets {
         }
     }
 
-    static String maskText(final String text) {
+    /** Replaces the secrets in a text that may be a URL, a form or JSON. */
+    public static String maskText(final String text) {
         if (text == null || text.isEmpty())
             return text;
         final String masked = SECRET_PARAM.matcher(text).replaceAll("$1" + MASK);

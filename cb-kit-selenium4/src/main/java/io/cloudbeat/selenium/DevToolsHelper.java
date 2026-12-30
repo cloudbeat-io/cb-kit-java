@@ -2,6 +2,7 @@ package io.cloudbeat.selenium;
 
 import io.cloudbeat.common.reporter.model.LogLevel;
 import org.openqa.selenium.devtools.events.ConsoleEvent;
+import org.openqa.selenium.devtools.v143.log.model.LogEntry;
 import org.openqa.selenium.devtools.v143.runtime.model.PropertyPreview;
 import org.openqa.selenium.devtools.v143.runtime.model.RemoteObject;
 
@@ -19,13 +20,23 @@ public final class DevToolsHelper {
             return null;
         if (consoleEvent.getType().equalsIgnoreCase("log"))
             return LogLevel.INFO;
-        else if (consoleEvent.getType().equalsIgnoreCase("error"))
+        else if (consoleEvent.getType().equalsIgnoreCase("error")
+                || consoleEvent.getType().equalsIgnoreCase("assert"))
             return LogLevel.ERROR;
-        else if (consoleEvent.getType().equalsIgnoreCase("warn"))
+        else if (consoleEvent.getType().equalsIgnoreCase("warning"))
             return LogLevel.WARNING;
         else if (consoleEvent.getType().equalsIgnoreCase("debug"))
             return LogLevel.DEBUG;
         return LogLevel.INFO;
+    }
+
+    static LogLevel getLogLevelForLogEntry(LogEntry entry) {
+        switch (entry.getLevel()) {
+            case ERROR: return LogLevel.ERROR;
+            case WARNING: return LogLevel.WARNING;
+            case VERBOSE: return LogLevel.DEBUG;
+            default: return LogLevel.INFO;
+        }
     }
 
     public static LogLevel getLogLevelForJavaLevel(Level javaLevel) {
@@ -37,7 +48,34 @@ public final class DevToolsHelper {
             return LogLevel.ERROR;
         else if (javaLevel == Level.WARNING)
             return LogLevel.WARNING;
+        else if (javaLevel.intValue() < Level.INFO.intValue())
+            return LogLevel.DEBUG;
         return LogLevel.INFO;
+    }
+
+    /** Everything the page passed to console.log and the like, as one text. */
+    static String getTextOfConsoleEvent(ConsoleEvent consoleEvent) {
+        try {
+            List<RemoteObject> args = (List) consoleEvent.getArgs().get(0);
+            return args.stream().map(DevToolsHelper::textOf).collect(Collectors.joining(" "));
+        } catch (Throwable e) {
+            return String.join(" ", consoleEvent.getMessages());
+        }
+    }
+
+    private static String textOf(RemoteObject ro) {
+        if (ro.getValue().isPresent()) {
+            Object value = ro.getValue().get();
+            // numbers are read as 5, not 5.0
+            return value instanceof Double && (Double) value % 1 == 0 && Math.abs((Double) value) < 1e15
+                    ? String.valueOf(((Double) value).longValue()) : value.toString();
+        }
+        Object properties = serializeRemoteObject(ro);
+        if (properties != null)
+            return "{" + properties + "}";
+        if (ro.getSubtype().isPresent() && ro.getSubtype().get() == RemoteObject.Subtype.NULL)
+            return "null";
+        return ro.getDescription().orElse(ro.getType().toString());
     }
 
     public static List<Object> getArgumentListForConsoleEvent(ConsoleEvent consoleEvent) {

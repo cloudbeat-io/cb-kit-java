@@ -101,3 +101,26 @@ What is recorded (from version 1.3.0):
 
 Cookies and values whose name says that they are secret (password, token, API key, authorization and the like) are
 replaced with `***`. Other request data is stored as it was sent. Response bodies are not recorded.
+
+### Browser console
+
+The kit adds the messages of the browser's console to the test's logs: what the page writes with `console.log` and the
+like, uncaught JavaScript errors, and requests that failed. It works in Chrome and other browsers based on Chromium.
+
+- Messages during a page load or a click are in the logs of that step. Messages that come later, for example when a call
+  fails after a second, are in the logs of the test.
+- Without any settings you get warnings and errors. For info messages too, turn on the browser log when you start the
+  browser. `CbJunitExtension.getCapabilities()` does this when CloudBeat runs the test in Chrome.
+
+```java
+LoggingPreferences logs = new LoggingPreferences();
+logs.enable(LogType.BROWSER, Level.INFO);
+logs.enable(LogType.PERFORMANCE, Level.ALL);    // for HAR files, see above
+options.setCapability("goog:loggingPrefs", logs);
+```
+
+Values whose name says that they are secret are masked, as in HAR files.
+
+Your tests can still check the console themselves with `driver.manage().logs().get(LogType.BROWSER)`: they get all
+messages since their last check, also those that the kit has already read. This needs `wrapWebDriver`. With
+`getWebDriverListener` the kit cannot give the messages back.

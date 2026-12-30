@@ -80,6 +80,7 @@ public class WebDriverEventHandler {
     public void beforeQuit() {
         reporter.takeScreenshotBeforeClose();
         reporter.takeNetworkTrafficBeforeQuit(wrapper);
+        addLateBrowserLogs();
         try { reporter.addAutomationInfo(wrapper); } catch (Throwable ignore) { }
     }
 
@@ -116,6 +117,7 @@ public class WebDriverEventHandler {
 
     
     public void beforeNavigateTo(final String url) {
+        addLateBrowserLogs();
         try {
             if (isWeb)
                 wrapper.keepNetworkTraffic();
@@ -144,12 +146,7 @@ public class WebDriverEventHandler {
 
         // get navigation timing metrics
         Map<String, Number> stats = new HashMap<>();
-        try {
-            wrapper.addNavigationTimingStats(stats);
-            wrapper.addDevToolsPerformanceStats(stats);
-            wrapper.disableDevToolsPerformance();
-        }
-        catch (Throwable ignore) {}
+        addPageStats(stats);
 
         /*try {
             wrapper.disableDevToolsNetworkCapturing();
@@ -169,6 +166,18 @@ public class WebDriverEventHandler {
         if (!logs.isEmpty())
             stepResult.addLogs(logs);
         stepResult.addHarAttachment(harLog);
+    }
+
+    private void addPageStats(final Map<String, Number> stats) {
+        try {
+            // while an alert is open, a script would close it before the test can use it
+            if (wrapper.isAlertOpen())
+                return;
+            wrapper.addNavigationTimingStats(stats);
+            wrapper.addDevToolsPerformanceStats(stats);
+            wrapper.disableDevToolsPerformance();
+        }
+        catch (Throwable ignore) {}
     }
 
     private HarLog collectNetworkLogs() {
@@ -261,6 +270,7 @@ public class WebDriverEventHandler {
 
     
     public void beforeClickOn(final AbstractWebElement elm) {
+        addLateBrowserLogs();
         final String elmName = this.getElementDisplayName(elm);
         final StepResult step = reporter.startStep(String.format("Click on %s", elmName));
         lastStepId = step != null ? step.getId() : null;
@@ -271,12 +281,7 @@ public class WebDriverEventHandler {
         // get navigation timing metrics
         final Map<String, Number> stats = new HashMap<>();
 
-        try {
-            wrapper.addNavigationTimingStats(stats);
-            wrapper.addDevToolsPerformanceStats(stats);
-            wrapper.disableDevToolsPerformance();
-        }
-        catch (Throwable ignore) {}
+        addPageStats(stats);
         // get browser or device logs
         final List<LogMessage> logs = collectLogs();
 
@@ -425,6 +430,11 @@ public class WebDriverEventHandler {
         else {
             return String.format("<%s>", tagName);
         }
+    }
+
+    /** Console messages that came after the last step belong to the test, not to the step that starts now. */
+    private void addLateBrowserLogs() {
+        reporter.addLateBrowserLogs(wrapper);
     }
 
     private List<LogMessage> collectLogs() {
