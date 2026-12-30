@@ -46,6 +46,8 @@ public class StepResult implements IResultWithAttachment {
     final ArrayList<LogMessage> logs = new ArrayList<>();
 
     ArrayList<Attachment> attachments = new ArrayList<>();
+    /** See {@link #doNotFailParent()}. */
+    private transient boolean parentNotFailed;
 
     public StepResult(String name) {
         this(name, StepType.GENERAL);
@@ -120,10 +122,19 @@ public class StepResult implements IResultWithAttachment {
         this.screenShot = screenShot;
     }
 
+    /**
+     * The failure of this step alone does not make its parent step or the test failed. For steps the kit adds by
+     * itself: a test may catch the error on purpose (e.g. a wait that checks whether something is there). When the
+     * test does not catch it, the test fails because of the error itself.
+     */
+    public void doNotFailParent() { this.parentNotFailed = true; }
+
+    boolean failsParent() { return status == TestStatus.FAILED && !parentNotFailed; }
+
     private TestStatus calculateStepStatus() {
         if (failure != null)
             return TestStatus.FAILED;
-        boolean hasFailedSubStep = steps.stream().anyMatch(x -> x.status == TestStatus.FAILED);
+        boolean hasFailedSubStep = steps.stream().anyMatch(StepResult::failsParent);
         if (hasFailedSubStep)
             return TestStatus.FAILED;
         // if all step's sub-steps were skipped, then mark the step as skipped

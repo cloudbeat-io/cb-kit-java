@@ -2,5 +2,8 @@
     <aspects>
         <aspect name="io.cloudbeat.common.aspect.CbStepAspect"/>
         <aspect name="io.cloudbeat.common.aspect.AllureStepAspect"/>
+        <aspect name="io.cloudbeat.common.aspect.SleepAspect"/>
     </aspects>
+    <!-- no error for every optional class of a library that is not on the class path -->
+    <weaver options="-Xlintfile:META-INF/cloudbeat-xlint.properties"/>
 </aspectj>
