@@ -41,6 +41,7 @@ public class JunitReporterUtils {
 
     public static void endSuite(CbTestReporter reporter, ExtensionContext context) {
         final String classFqn = context.getTestClass().get().getName();
+        reporter.useSuite(classFqn);
         reporter.endSuite(classFqn);
         // Clear cached case results to free up some memory, as caching related to the suite
         caseResultByUniqueId.get().clear();
@@ -62,6 +63,7 @@ public class JunitReporterUtils {
         final String classFqn = context.getTestClass().get().getName();
         final String methodName = context.getTestMethod().get().getName();
         final String methodFqn = String.format(JAVA_METHOD_FQN_FORMAT, classFqn, methodName);
+        reporter.useSuite(classFqn);
         CaseResult caseResult = reporter.startCase(methodName, methodFqn, context.getDisplayName());
         caseResultByUniqueId.get().put(uniqueId, caseResult);
         return caseResult;
@@ -113,6 +115,7 @@ public class JunitReporterUtils {
         final String methodName = context.getTestMethod().get().getName();
         final String methodFqn = String.format(JAVA_METHOD_FQN_FORMAT, classFqn, methodName);
         //CbTestReporter reporter = CbTestContext.getReporter();
+        reporter.useSuite(classFqn);
         reporter.startCase(methodName, methodFqn, context.getDisplayName());
         reporter.skipCase(methodFqn);
     }
@@ -126,6 +129,7 @@ public class JunitReporterUtils {
         final String methodFqn = String.format(JAVA_METHOD_FQN_FORMAT, classFqn, methodName);
 
         if (reporter.getStartedCase() == null) {
+            reporter.useSuite(classFqn);
             CaseResult startedCase = reporter.startCase(methodName, methodFqn, context.getDisplayName());
             // startedCase.setStartTime( <set the same start time as the parent suite> );
         }
@@ -139,6 +143,7 @@ public class JunitReporterUtils {
         final String classFqn = context.getTargetClass().getName();
         final String methodName = context.getExecutable().getName();
         final String methodFqn = String.format(JAVA_METHOD_FQN_FORMAT, classFqn, methodName);
+        reporter.useSuite(classFqn);
         reporter.startSuiteHook(methodName, methodFqn, isBefore);
     }
     public static void endSuiteHook(

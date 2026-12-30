@@ -7,6 +7,7 @@ import io.cloudbeat.common.reporter.serializer.EpochTimeSerializer;
 import io.cloudbeat.common.reporter.serializer.TestStatusSerializer;
 
 import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class TestResult {
     String instanceId;
@@ -23,8 +24,9 @@ public class TestResult {
     Map<String, String> environmentVariables;
 
     List<FailureResult> failures;
-    ArrayList<StepResult> hooks = new ArrayList<>();
-    ArrayList<SuiteResult> suites = new ArrayList<>();
+    // test classes may run in parallel
+    final List<StepResult> hooks = new CopyOnWriteArrayList<>();
+    final List<SuiteResult> suites = new CopyOnWriteArrayList<>();
     @JsonSerialize(using = TestStatusSerializer.class)
     TestStatus status;
 
