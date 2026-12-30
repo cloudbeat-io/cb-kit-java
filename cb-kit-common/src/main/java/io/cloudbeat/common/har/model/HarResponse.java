@@ -21,7 +21,7 @@ public class HarResponse {
 
     protected static final Long DEFAULT_SIZE = -1L;
 
-    private HttpStatus status;
+    private Integer status;
     private String statusText;
     private String httpVersion;
     private List<HarCookie> cookies;
@@ -37,15 +37,11 @@ public class HarResponse {
      * @return Response status, null if not present.
      */
     public Integer getStatus() {
-        if (status == null) {
-            // status = HttpStatus.UNKNOWN_HTTP_STATUS;
-            return null;
-        }
-        return status.getCode();
+        return status;
     }
 
     public void setStatus(int status) {
-        this.status = HttpStatus.byCode(status);
+        this.status = status;
     }
 
     /**
@@ -183,7 +179,7 @@ public class HarResponse {
         if (this == o) return true;
         if (!(o instanceof HarResponse)) return false;
         HarResponse that = (HarResponse) o;
-        return status == that.status &&
+        return Objects.equals(status, that.status) &&
                 Objects.equals(statusText, that.statusText) &&
                 Objects.equals(httpVersion, that.httpVersion) &&
                 Objects.equals(cookies, that.cookies) &&

@@ -70,3 +70,34 @@ And then in both cases before each class add this code:
 ```java
 @ExtendWith({YourExtension.class})
 ```
+
+### Recording network traffic (HAR)
+
+CloudBeat shows the network traffic of a test as HAR files. The kit reads it from Chrome's performance log, which has to
+be turned on when the browser is started. It cannot be turned on later. It works in Chrome only.
+
+`CbJunitExtension.getCapabilities()` turns it on when CloudBeat runs the test in Chrome:
+
+```java
+ChromeOptions options = new ChromeOptions();
+CbJunitExtension.getCapabilities().forEach(options::setCapability);
+WebDriver driver = CbJunitExtension.wrapWebDriver(new RemoteWebDriver(new URL(CbJunitExtension.getWebDriverUrl()), options));
+```
+
+If you build the options yourself, or want HARs in local runs too, add this:
+
+```java
+LoggingPreferences logs = new LoggingPreferences();
+logs.enable(LogType.PERFORMANCE, Level.ALL);
+options.setCapability("goog:loggingPrefs", logs);
+```
+
+What is recorded (from version 1.3.0):
+
+- **Every page opened with `driver.get()`:** a HAR of the page load, attached to the "Navigate to" step.
+- **Every failed test:** one more HAR, attached to the test, with the traffic after the page loads, such as the calls a
+  click started. Requests that failed or got no response are in it too, with the reason.
+- **Without the performance log, or when there was no traffic:** nothing is attached.
+
+Cookies and values whose name says that they are secret (password, token, API key, authorization and the like) are
+replaced with `***`. Other request data is stored as it was sent. Response bodies are not recorded.

@@ -79,6 +79,7 @@ public class WebDriverEventHandler {
      */
     public void beforeQuit() {
         reporter.takeScreenshotBeforeClose();
+        reporter.takeNetworkTrafficBeforeQuit(wrapper);
         try { reporter.addAutomationInfo(wrapper); } catch (Throwable ignore) { }
     }
 
@@ -116,6 +117,11 @@ public class WebDriverEventHandler {
     
     public void beforeNavigateTo(final String url) {
         try {
+            if (isWeb)
+                wrapper.keepNetworkTraffic();
+        }
+        catch (Throwable ignore) {}
+        try {
             wrapper.enableDevToolsPerformance();
         }
         catch (Throwable ignore) {}
@@ -132,7 +138,9 @@ public class WebDriverEventHandler {
         if (lastStepId == null)      // not suppose to happen
             return;
 
-        String stepName = "Navigate to " + url;
+        // the step ends here: the time it takes to read timings, logs and network traffic is not the page's
+        final StepResult stepResult = reporter.passStep(lastStepId);
+        lastStepId = null;
 
         // get navigation timing metrics
         Map<String, Number> stats = new HashMap<>();
@@ -155,10 +163,12 @@ public class WebDriverEventHandler {
 
         //collectPerformanceData(webDriver);
 
-        StepResult stepResult = reporter.passStep(lastStepId, stats, logs.size() == 0 ? null : logs);
+        if (stepResult == null)
+            return;
+        stepResult.addStats(stats);
+        if (!logs.isEmpty())
+            stepResult.addLogs(logs);
         stepResult.addHarAttachment(harLog);
-
-        lastStepId = null;
     }
 
     private HarLog collectNetworkLogs() {
