@@ -349,6 +349,10 @@ public class WebDriverEventHandler {
         catch (Throwable e) {}
         if (lastStepId != null) {
             StepResult stepResult = reporter.failStep(lastStepId, throwable, screenshot);
+            // the test may expect this error and catch it, e.g. to check that a button is covered by a dialog;
+            // when it does not catch it, the test fails because of the error itself
+            if (stepResult != null)
+                stepResult.doNotFailParent();
             if (stepResult != null && pageSource != null)
                 reporter.addPageSourceAttachment(pageSource, stepResult);
             lastStepId = null;
