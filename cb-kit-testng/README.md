@@ -114,3 +114,8 @@ logs.enable(LogType.PERFORMANCE, Level.ALL);
 options.setCapability("goog:loggingPrefs", logs);
 ```
 What is recorded, and what is masked: see the [JUnit 5 kit](../cb-kit-junit5/README.md#recording-network-traffic-har).
+
+#### Browser console
+Warnings and errors of the browser's console are added to the test's logs. For info messages too, add
+`logs.enable(LogType.BROWSER, Level.INFO)` to the settings above. More about it: see the
+[JUnit 5 kit](../cb-kit-junit5/README.md#browser-console).

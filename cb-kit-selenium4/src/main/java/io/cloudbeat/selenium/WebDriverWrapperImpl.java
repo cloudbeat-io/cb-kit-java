@@ -9,7 +9,6 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.logging.LogType;
 import org.openqa.selenium.logging.LoggingPreferences;
-import org.openqa.selenium.support.events.EventFiringDecorator;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -37,12 +36,9 @@ public class WebDriverWrapperImpl implements WebDriverWrapper {
     public <D> Pair<D, AbstractWebDriver> wrap(D driver, WrapperOptions options) {
         if (!(driver instanceof org.openqa.selenium.WebDriver) || reporter == null)
             return Pair.of(driver, null);
-        final AbstractWebDriver abstractDriver;
-        CbWebDriverListener listener = new CbWebDriverListener(
-                new WebDriverEventHandler(reporter, abstractDriver = new Selenium4WebDriver((WebDriver) driver)),
-                options
-        );
-        org.openqa.selenium.WebDriver decorated = new EventFiringDecorator(listener).decorate((org.openqa.selenium.WebDriver) driver);
+        final Selenium4WebDriver abstractDriver = new Selenium4WebDriver((WebDriver) driver);
+        CbWebDriverListener listener = new CbWebDriverListener(new WebDriverEventHandler(reporter, abstractDriver), options);
+        org.openqa.selenium.WebDriver decorated = new CbDriverDecorator(abstractDriver, listener).decorate((org.openqa.selenium.WebDriver) driver);
         return Pair.of((D)decorated, abstractDriver);
     }
     @Override
@@ -60,9 +56,21 @@ public class WebDriverWrapperImpl implements WebDriverWrapper {
     public void addLogPerformancePrefs(Map<String, Object> capabilities) {
         if (capabilities == null)
             return;
-        LoggingPreferences logPrefs = new LoggingPreferences();
+        // the network traffic and the console; what the user has set stays
+        final Object userPrefs = capabilities.get("goog:loggingPrefs");
+        if (userPrefs instanceof Map) {
+            final Map<Object, Object> logPrefs = new HashMap<>((Map<?, ?>) userPrefs);
+            logPrefs.putIfAbsent(LogType.PERFORMANCE, "ALL");
+            logPrefs.putIfAbsent(LogType.BROWSER, "INFO");
+            capabilities.put("goog:loggingPrefs", logPrefs);
+            return;
+        }
+        final LoggingPreferences logPrefs = new LoggingPreferences();
         logPrefs.enable(LogType.PERFORMANCE, Level.ALL);
-        capabilities.put( "goog:loggingPrefs", logPrefs );
+        logPrefs.enable(LogType.BROWSER, Level.INFO);
+        if (userPrefs instanceof LoggingPreferences)
+            logPrefs.addPreferences((LoggingPreferences) userPrefs);
+        capabilities.put("goog:loggingPrefs", logPrefs);
     }
     @Override
     public void addSelenoidOptions(Map<String, Object> capabilities, boolean enableVideo, String videoName, boolean enableVNC) {

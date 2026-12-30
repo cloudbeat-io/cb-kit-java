@@ -394,6 +394,7 @@ public class CbTestReporter {
             addAutomationInfo(startedCase);
             startedCase.end(status, throwable);
             addNetworkTraffic(startedCase);
+            addLateBrowserLogs(startedCase);
             reportCaseStatus(startedCase, Optional.of(startedCase.getStatus()), throwable);
             reportRuntimeCaseStatus(startedCase, lastSuiteResult.get(), RunStatusEnum.FINISHED);
         }
@@ -422,6 +423,33 @@ public class CbTestReporter {
             final Attachment attachment = AttachmentHelper.prepareHarAttachment(harLog);
             if (attachment != null)
                 caseResult.addAttachment(attachment);
+        }
+        catch (Throwable ignore) { }    // never fail a test because of its report
+    }
+
+    /**
+     * Browser logs are read when a page load or a click has finished. Messages that come later, such as the error of a
+     * call that fails after a second, are added to the test itself.
+     */
+    private void addLateBrowserLogs(final CaseResult caseResult) {
+        final CbTestContext ctx = CbTestContext.getInstance();
+        addLateBrowserLogs(caseResult, ctx != null ? ctx.getAbstractWebDriver() : null);
+    }
+
+    /** Adds the browser's console messages since the last read to the running test. */
+    public void addLateBrowserLogs(final AbstractWebDriver driver) {
+        final CaseResult caseResult = lastCaseResult.get();
+        if (caseResult != null && caseResult.getStatus() == null)
+            addLateBrowserLogs(caseResult, driver);
+    }
+
+    private void addLateBrowserLogs(final CaseResult caseResult, final AbstractWebDriver driver) {
+        try {
+            if (driver == null)
+                return;
+            final List<LogMessage> logs = new ArrayList<>();
+            driver.addBrowserLogs(logs);
+            logs.forEach(caseResult::addLogMessage);
         }
         catch (Throwable ignore) { }    // never fail a test because of its report
     }

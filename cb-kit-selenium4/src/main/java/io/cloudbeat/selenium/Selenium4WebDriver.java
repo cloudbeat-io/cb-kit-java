@@ -3,6 +3,7 @@ package io.cloudbeat.selenium;
 import com.google.common.collect.ImmutableMap;
 import io.cloudbeat.common.har.HarHelper;
 import io.cloudbeat.common.har.model.*;
+import io.cloudbeat.common.reporter.model.LogLevel;
 import io.cloudbeat.common.reporter.model.LogMessage;
 import io.cloudbeat.common.reporter.model.LogSource;
 import io.cloudbeat.common.wrapper.webdriver.AbstractWebDriver;
@@ -12,6 +13,7 @@ import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.devtools.Command;
 import org.openqa.selenium.devtools.DevTools;
 import org.openqa.selenium.devtools.HasDevTools;
+import org.openqa.selenium.devtools.v143.log.Log;
 import org.openqa.selenium.devtools.v143.network.Network;
 import org.openqa.selenium.devtools.v143.network.model.RequestId;
 import org.openqa.selenium.devtools.v143.network.model.ResourceTiming;
@@ -20,29 +22,31 @@ import org.openqa.selenium.devtools.v143.performance.model.Metric;
 import org.openqa.selenium.devtools.v143.runtime.Runtime;
 import org.openqa.selenium.logging.LogEntries;
 import org.openqa.selenium.logging.LogType;
+import org.openqa.selenium.logging.Logs;
 
 import java.util.*;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 @SuppressWarnings({"deprecation"})
 public class Selenium4WebDriver implements AbstractWebDriver {
     private final WebDriver driver;
-    private final DevTools devTools;
-    private final List<LogMessage> browserLogEntries = Collections.synchronizedList(new ArrayList<>());
+    /** Null when the browser has none, or when Selenium does not support them for its version. */
+    private DevTools devTools;
+    private final List<LogMessage> browserLogEntries = new ArrayList<>();
     private final List<HarEntry> harEntries = Collections.synchronizedList(new ArrayList<>());
     private final Map<String, HarEntry> harEntriesMap = Collections.synchronizedMap(new HashMap<>());
     private boolean isDevToolsConsoleLogsEnabled = false;
     private boolean isDevToolsNetworkEnabled = false;
-    private final Lock consoleLogsLock = new ReentrantLock();
+    private boolean hasBrowserLog = true;
+    private final BrowserLog browserLog;
     private final Lock networkLogsLock = new ReentrantLock();
     private final NetworkTraffic networkTraffic = new NetworkTraffic();
     /** Whether the browser's performance log is turned on; null until it was asked for the first time. */
     private Boolean hasPerformanceLog;
     public Selenium4WebDriver(WebDriver driver) {
         this.driver = driver;
+        browserLog = new BrowserLog(driver);
         if (driver instanceof HasDevTools) {
             HasDevTools devtoolsDriver = (HasDevTools) driver;
             devTools = devtoolsDriver.getDevTools();
@@ -106,30 +110,39 @@ public class Selenium4WebDriver implements AbstractWebDriver {
     }
     @Override
     public void enableDevToolsConsoleLogs() {
-        if (devTools != null) {
-            try {
-                devTools.createSessionIfThereIsNotOne();
-                devTools.getDomains().events().addConsoleListener(consoleEvent -> {
-                    if (consoleEvent.getMessages().size() == 0)
-                        return;
-                    List<Object> argList = DevToolsHelper.getArgumentListForConsoleEvent(consoleEvent);
-                    consoleLogsLock.lock();
-                    consoleEvent.getMessages().stream().forEach(msg -> {
-                        LogMessage cbLogEntry = new LogMessage();
-                        cbLogEntry.setLevel(DevToolsHelper.getLogLevelForConsoleEvent(consoleEvent));
-                        cbLogEntry.setMessage(msg);
-                        cbLogEntry.setTime(consoleEvent.getTimestamp().toEpochMilli());
-                        cbLogEntry.setArgs(argList);
-                        cbLogEntry.setSrc(LogSource.BROWSER);
-                        browserLogEntries.add(cbLogEntry);
-                    });
-                    consoleLogsLock.unlock();
-                });
-                isDevToolsConsoleLogsEnabled = true;
-            } catch (Throwable e) {
-                isDevToolsConsoleLogsEnabled = false;
-                System.err.println("enableDevToolsConsoleLogs: " + e.toString());
-            }
+        if (devTools == null)
+            return;
+        try {
+            devTools.createSessionIfThereIsNotOne();
+            // what the page writes itself
+            devTools.getDomains().events().addConsoleListener(consoleEvent -> {
+                LogMessage message = ConsoleMessages.create(DevToolsHelper.getLogLevelForConsoleEvent(consoleEvent),
+                        DevToolsHelper.getTextOfConsoleEvent(consoleEvent), consoleEvent.getTimestamp().toEpochMilli());
+                message.setArgs(DevToolsHelper.getArgumentListForConsoleEvent(consoleEvent));
+                addDevToolsConsoleMessage(message);
+            });
+            // uncaught errors
+            devTools.getDomains().events().addJavascriptExceptionListener(error -> addDevToolsConsoleMessage(
+                    ConsoleMessages.create(LogLevel.ERROR, "Uncaught " + error.getRawMessage(), System.currentTimeMillis())));
+            // what the browser writes, such as requests that failed
+            devTools.addListener(Log.entryAdded(), entry -> addDevToolsConsoleMessage(ConsoleMessages.create(
+                    DevToolsHelper.getLogLevelForLogEntry(entry),
+                    entry.getUrl().map(url -> url + " - ").orElse("") + entry.getText(),
+                    System.currentTimeMillis())));
+            devTools.send(Log.enable());
+            isDevToolsConsoleLogsEnabled = true;
+        } catch (Throwable e) {
+            // Selenium has no DevTools commands for this version of the browser, which is common: browsers are updated
+            // more often than Selenium. The console is then read from the browser log. Not worth a message, it would
+            // be in the logs of every test
+            devTools = null;
+            browserLogEntries.clear();
+        }
+    }
+
+    private void addDevToolsConsoleMessage(LogMessage message) {
+        synchronized (browserLogEntries) {
+            browserLogEntries.add(message);
         }
     }
 
@@ -179,44 +192,36 @@ public class Selenium4WebDriver implements AbstractWebDriver {
             stats.put("transferSize", transferSize.get());
     }
 
-    @Override
-    public void addBrowserLogs(List<LogMessage> logs) {
-        if (isSessionClosed(driver))
-            return;
-        if (logs == null) return;
-        // if we are collecting browser logs through DevTools
-        if (isDevToolsConsoleLogsEnabled) {
-            consoleLogsLock.lock();
-            this.browserLogEntries.stream()
-                    .forEach(logMessage -> logs.add(logMessage));
-            this.browserLogEntries.clear();
-            consoleLogsLock.unlock();
-            return;
-        }
-        // or if DevTools are disabled or not supported, we will retrieve the logs from the webdriver
-        LogEntries browserLogs = driver.manage().logs().get(LogType.BROWSER);
-        if (browserLogs == null)
-            return;
-        browserLogs.forEach(logEntry -> {
-            LogMessage cbLogEntry = new LogMessage();
-            cbLogEntry.setLevel(DevToolsHelper.getLogLevelForJavaLevel(logEntry.getLevel()));
-            cbLogEntry.setMessage(extractLogMessageText(logEntry.getMessage()));
-            cbLogEntry.setSrc(LogSource.BROWSER);
-            cbLogEntry.setTime(logEntry.getTimestamp());
-            logs.add(cbLogEntry);
-        });
+    /** With DevTools the kit does not read the browser log, so the test finds all of it there. */
+    Logs logsForTest(Logs logs) {
+        return isDevToolsConsoleLogsEnabled ? logs : browserLog.forTest(logs);
     }
 
-    private static String extractLogMessageText(String message) {
-        if (message == null) return null;
-        // If Chrome's console message includes "http..",
-        // that means it includes reference to the JS file that generated the message.
-        // We want to remove the JS reference and keep the text message only.
-        if (!message.startsWith("http")) return message;
-        Pattern pattern = Pattern.compile("\"(.*?)\"", Pattern.CASE_INSENSITIVE);
-        Matcher matcher = pattern.matcher(message);
-        if (!matcher.find()) return message;
-        return matcher.group(1);
+    @Override
+    public void addBrowserLogs(List<LogMessage> logs) {
+        if (logs == null || !hasBrowserLog)
+            return;
+        if (isDevToolsConsoleLogsEnabled) {
+            synchronized (browserLogEntries) {
+                // the events can arrive in a different order
+                browserLogEntries.sort(Comparator.comparingLong(LogMessage::getTime));
+                logs.addAll(browserLogEntries);
+                browserLogEntries.clear();
+            }
+            return;
+        }
+        if (isSessionClosed(driver))
+            return;
+        // DevTools are not supported for this browser: read its log through the webdriver
+        try {
+            browserLog.takeForReport().forEach(logEntry -> logs.add(ConsoleMessages.create(
+                    DevToolsHelper.getLogLevelForJavaLevel(logEntry.getLevel()),
+                    ConsoleMessages.textOf(logEntry.getMessage()),
+                    logEntry.getTimestamp())));
+        }
+        catch (UnsupportedCommandException e) {
+            hasBrowserLog = false;      // for example Firefox: do not ask again after every click
+        }
     }
 
     @Override

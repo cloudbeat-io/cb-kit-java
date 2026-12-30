@@ -80,6 +80,7 @@ public class WebDriverEventHandler {
     public void beforeQuit() {
         reporter.takeScreenshotBeforeClose();
         reporter.takeNetworkTrafficBeforeQuit(wrapper);
+        addLateBrowserLogs();
         try { reporter.addAutomationInfo(wrapper); } catch (Throwable ignore) { }
     }
 
@@ -116,6 +117,7 @@ public class WebDriverEventHandler {
 
     
     public void beforeNavigateTo(final String url) {
+        addLateBrowserLogs();
         try {
             if (isWeb)
                 wrapper.keepNetworkTraffic();
@@ -261,6 +263,7 @@ public class WebDriverEventHandler {
 
     
     public void beforeClickOn(final AbstractWebElement elm) {
+        addLateBrowserLogs();
         final String elmName = this.getElementDisplayName(elm);
         final StepResult step = reporter.startStep(String.format("Click on %s", elmName));
         lastStepId = step != null ? step.getId() : null;
@@ -425,6 +428,11 @@ public class WebDriverEventHandler {
         else {
             return String.format("<%s>", tagName);
         }
+    }
+
+    /** Console messages that came after the last step belong to the test, not to the step that starts now. */
+    private void addLateBrowserLogs() {
+        reporter.addLateBrowserLogs(wrapper);
     }
 
     private List<LogMessage> collectLogs() {
