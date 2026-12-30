@@ -49,7 +49,7 @@ public class CbTestContext {
     private CbTestReporter reporter;
     private CbConfig config;
     private boolean isActive;
-    private Class currentTestClass;
+    private final ThreadLocal<Class> currentTestClass = new ThreadLocal<>();
 
     public CbTestContext() {
         isActive = false;
@@ -84,7 +84,7 @@ public class CbTestContext {
     }
 
     @SuppressWarnings("unused")
-    public void setCurrentTestClass(Class testClass) { this.currentTestClass = testClass; }
+    public void setCurrentTestClass(Class testClass) { this.currentTestClass.set(testClass); }
 
     public CbTestReporter getReporter() {
         return this.reporter;
@@ -92,7 +92,7 @@ public class CbTestContext {
 
     public CbConfig getConfig() { return config; }
 
-    public Class getCurrentTestClass() { return currentTestClass; }
+    public Class getCurrentTestClass() { return currentTestClass.get(); }
 
     public boolean isActive() { return isActive; }
 

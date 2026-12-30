@@ -228,6 +228,18 @@ public class CbTestReporter {
         return newSuite;
     }
 
+    /**
+     * Makes the run's suite with this FQN the current one of this thread. The current suite is kept per thread, but
+     * with parallel execution the tests and the end of a class may run on other threads than its start.
+     */
+    public void useSuite(final String fqn) {
+        if (result == null || fqn == null)
+            return;
+        final SuiteResult current = lastSuiteResult.get();
+        if (current == null || !fqn.equals(current.getFqn()))
+            result.lastSuite(fqn).ifPresent(lastSuiteResult::set);
+    }
+
     public SuiteResult endSuite(String fqn) {
         final SuiteResult startedSuite;
         if (lastSuiteResult.get() != null)
@@ -316,7 +328,7 @@ public class CbTestReporter {
     }
 
     /** Starts a suite, or continues the run's suite with the same FQN (a class started again, e.g. to re-run failed tests). */
-    public SuiteResult startOrResumeSuite(final String name, final String fqn) {
+    public synchronized SuiteResult startOrResumeSuite(final String name, final String fqn) {
         final SuiteResult existing = fqn == null ? null : result.getSuites().stream()
                 .filter(suiteResult -> fqn.equals(suiteResult.getFqn())).findFirst().orElse(null);
         if (existing == null)

@@ -8,6 +8,7 @@ import io.cloudbeat.common.reporter.serializer.TestStatusSerializer;
 
 import javax.annotation.Nullable;
 import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class SuiteResult implements IResultWithAttachment {
     String id;
@@ -23,11 +24,12 @@ public class SuiteResult implements IResultWithAttachment {
     @JsonSerialize(using = TestStatusSerializer.class)
     TestStatus status;
     ArrayList<String> args;
-    ArrayList<StepResult> hooks = new ArrayList<>();
-    ArrayList<CaseResult> cases = new ArrayList<>();
-    ArrayList<LogMessage> logs = new ArrayList<>();
+    // tests of a class may run in parallel
+    final List<StepResult> hooks = new CopyOnWriteArrayList<>();
+    final List<CaseResult> cases = new CopyOnWriteArrayList<>();
+    final List<LogMessage> logs = new CopyOnWriteArrayList<>();
 
-    ArrayList<Attachment> attachments = new ArrayList<>();
+    final List<Attachment> attachments = new CopyOnWriteArrayList<>();
 
     public SuiteResult(String name) {
         this.id = UUID.randomUUID().toString();
