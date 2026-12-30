@@ -10,6 +10,7 @@ import io.cloudbeat.common.client.dto.RunStatusEnum;
 import io.cloudbeat.common.client.dto.SuiteStatusUpdateRequest;
 import io.cloudbeat.common.config.CbConfig;
 import io.cloudbeat.common.CbTestContext;
+import io.cloudbeat.common.har.model.HarLog;
 import io.cloudbeat.common.helper.AttachmentHelper;
 import io.cloudbeat.common.helper.AutomationInfoHelper;
 import io.cloudbeat.common.wrapper.webdriver.AbstractWebDriver;
@@ -55,6 +56,9 @@ public class CbTestReporter {
     private final ThreadLocal<String> lastScreenshotOnException = new ThreadLocal();
     /** Takes the screenshot when a failure is reported; see {@link #setScreenshotSupplierOnException}. */
     private final ThreadLocal<Supplier<String>> screenshotSupplierOnException = new ThreadLocal<>();
+
+    /** Set when the browser quits before the test ends. */
+    private final ThreadLocal<HarLog> networkTrafficBeforeQuit = new ThreadLocal<>();
 
     public CbTestReporter(CbConfig config) {
         this.config = config;
@@ -297,6 +301,7 @@ public class CbTestReporter {
             newCase.setDisplayName(displayName);
         startedStepsQueue.remove();
         screenshotSupplierOnException.remove();
+        networkTrafficBeforeQuit.remove();
         lastCaseResult.set(newCase);
         reportCaseStatus(newCase, Optional.empty(), null);
         reportRuntimeCaseStatus(newCase, startedSuite, RunStatusEnum.RUNNING);
@@ -388,11 +393,44 @@ public class CbTestReporter {
             }
             addAutomationInfo(startedCase);
             startedCase.end(status, throwable);
+            addNetworkTraffic(startedCase);
             reportCaseStatus(startedCase, Optional.of(startedCase.getStatus()), throwable);
             reportRuntimeCaseStatus(startedCase, lastSuiteResult.get(), RunStatusEnum.FINISHED);
         }
 
         return startedCase;
+    }
+
+    /**
+     * Page loads have HARs of their own. The rest of the traffic, such as the calls started by a click, is attached
+     * to a failed test, because it often shows why it failed. It is read after a passed test too, so that it does
+     * not end up in the next test of the same browser.
+     */
+    private void addNetworkTraffic(final CaseResult caseResult) {
+        try {
+            HarLog harLog = networkTrafficBeforeQuit.get();
+            networkTrafficBeforeQuit.remove();
+            final CbTestContext ctx = CbTestContext.getInstance();
+            final AbstractWebDriver driver = ctx != null ? ctx.getAbstractWebDriver() : null;
+            if (driver != null) {
+                final HarLog rest = driver.takeRestOfNetworkTraffic();
+                if (harLog == null)
+                    harLog = rest;
+            }
+            if (caseResult.getStatus() != TestStatus.FAILED)
+                return;
+            final Attachment attachment = AttachmentHelper.prepareHarAttachment(harLog);
+            if (attachment != null)
+                caseResult.addAttachment(attachment);
+        }
+        catch (Throwable ignore) { }    // never fail a test because of its report
+    }
+
+    /** Some frameworks (JUnit 4) report a failure only after the test has closed its browser. */
+    public void takeNetworkTrafficBeforeQuit(final AbstractWebDriver driver) {
+        final CaseResult caseResult = lastCaseResult.get();
+        if (caseResult != null && caseResult.getStatus() == null)
+            networkTrafficBeforeQuit.set(driver.takeRestOfNetworkTraffic());
     }
 
     /** Records which engine the test drove (Appium or Selenium, platform, device): context entry "automation". */

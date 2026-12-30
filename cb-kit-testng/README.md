@@ -105,3 +105,12 @@ public class SeleniumTest extends CbTestNg {
     }
 }
 ```
+
+#### Recording network traffic (HAR)
+Turn on Chrome's performance log when you start the browser:
+```java
+LoggingPreferences logs = new LoggingPreferences();
+logs.enable(LogType.PERFORMANCE, Level.ALL);
+options.setCapability("goog:loggingPrefs", logs);
+```
+What is recorded, and what is masked: see the [JUnit 5 kit](../cb-kit-junit5/README.md#recording-network-traffic-har).

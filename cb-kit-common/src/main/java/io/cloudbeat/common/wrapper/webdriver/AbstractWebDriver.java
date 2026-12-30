@@ -25,6 +25,10 @@ public interface AbstractWebDriver {
     public void enableDevToolsNetworkCapturing();
     public void disableDevToolsNetworkCapturing();
     public HarLog getHarLog();
+    /** Reads the traffic since the last page load, so that it does not become part of the next one. */
+    default void keepNetworkTraffic() { }
+    /** The traffic that is in no page load's HAR, and forgets it; null or empty when there is none. */
+    default HarLog takeRestOfNetworkTraffic() { return null; }
     public String getScreenshot();
     public String getPageSource();
     /** Whether the wrapped driver is an Appium driver (AppiumDriver, IOSDriver, AndroidDriver…). */

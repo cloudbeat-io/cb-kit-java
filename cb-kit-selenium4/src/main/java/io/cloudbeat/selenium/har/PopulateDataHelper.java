@@ -124,7 +124,7 @@ public final class PopulateDataHelper {
                                                      JSONObject response,
                                                      HarPage parentPage) throws JSONException {
         JSONObject headers = response.getJSONObject("headers");
-        JSONObject timing = response.getJSONObject("timing");
+        JSONObject timing = response.optJSONObject("timing");   // not there for a response from the cache
         JSONObject requestHeaders = response.has("requestHeaders") ?
                 response.getJSONObject("requestHeaders") : null;
         JSONObject requestHeadersText = response.has("requestHeadersText") ?
@@ -144,8 +144,9 @@ public final class PopulateDataHelper {
                 response.getString("protocol") : null;
         String connectionId = response.has("connectionId") ?
                 response.getString("connectionId") : null;
-        String remoteIPAddress = response.getString("remoteIPAddress");
-        long encodedDataLength = response.getLong("encodedDataLength");
+        String remoteIPAddress = response.has("remoteIPAddress") ?
+                response.getString("remoteIPAddress") : null;
+        long encodedDataLength = response.optLong("encodedDataLength", 0);
         boolean fromDiskCache = response.has("fromDiskCache") ?
                 response.getBoolean("fromDiskCache") : false;
 
@@ -221,11 +222,11 @@ public final class PopulateDataHelper {
         }
         harResponse.setAdditionalField("_transferSize", encodedDataLength);
         // calculate "timing" metrics
-        TimingsHelper.calculateHarTimings(harEntry, timing);
+        if (timing != null)
+            TimingsHelper.calculateHarTimings(harEntry, timing);
     }
     static void populateFromResponseReceivedExtraInfo(
             HarLog harLog,
-            List<HarEntry> entriesWithoutPage,
             JSONObject params) throws JSONException {
         String requestId = params.has("requestId") ?
                 params.getString("requestId") : null;
@@ -242,12 +243,6 @@ public final class PopulateDataHelper {
                         e.getAdditional().getOrDefault("_requestId", "").equals(requestId))
                 .findFirst();
 
-        if (!harEntryByRequestId.isPresent())
-            harEntryByRequestId = entriesWithoutPage
-                    .stream()
-                    .filter(e ->
-                            e.getAdditional().getOrDefault("_requestId", "").equals(requestId))
-                    .findFirst();
         if (!harEntryByRequestId.isPresent())
             return;
         if (altSvcHeader != null && altSvcHeader.startsWith("h3")
@@ -292,6 +287,8 @@ public final class PopulateDataHelper {
             harEntry.getResponse().getContent().setSize(
                     contentSize + dataLength
             );
+        if (!harEntry.getAdditional().containsKey("_requestTime"))
+            return;
         // calculate "receive" time
         double timestamp = params.getDouble("timestamp");
         double _requestTime = (double)harEntry.getAdditional().get("_requestTime");
@@ -375,16 +372,56 @@ public final class PopulateDataHelper {
 
     public static void populateFromLoadingFailed(
             HarEntry harEntry, HarLog harLog, JSONObject params) throws JSONException {
-        String errorText = params.has("errorText") ?
-                params.getString("errorText") : null;
-        if (errorText != null && errorText.equalsIgnoreCase("net::ERR_ABORTED")) {
-            populateOnLoadingFinished(harEntry, params);
+        String errorText = params.optString("errorText", "");
+        if (errorText.equalsIgnoreCase("net::ERR_ABORTED")) {
+            // canceled by the page, for example because the user went to another one: not an error
+            if (harEntry.getResponse().getStatus() == null)
+                harLog.getEntries().remove(harEntry);
             return;
         }
-        String requestId = params.getString("requestId");
-        List<HarEntry> entriesWithoutCurrentRequest = harLog.getEntries().stream()
-                .filter(e -> !e.getAdditional().get("_requestId").toString().equalsIgnoreCase(requestId))
-                .collect(Collectors.toList());
-        harLog.setEntries(entriesWithoutCurrentRequest);
+        JSONObject corsError = params.optJSONObject("corsErrorStatus");
+        if (corsError != null)
+            errorText += " (CORS: " + corsError.optString("corsError") + ")";
+        double startTimestamp = (double)harEntry.getAdditional().get("__timestamp");
+        setError(harEntry, errorText, (params.getDouble("timestamp") - startTimestamp) * 1000);
+    }
+
+    /** A request that is still waiting for its response. */
+    static void markUnanswered(HarEntry harEntry) {
+        double startTimeInMs = (double)harEntry.getAdditional().get("__wallTime") * 1000;
+        if (harEntry.getResponse().getStatus() == null)
+            setError(harEntry, "No response", System.currentTimeMillis() - startTimeInMs);
+    }
+
+    private static void setError(HarEntry harEntry, String error, double timeInMs) {
+        HarResponse harResponse = harEntry.getResponse();
+        harResponse.setAdditionalField("_error", error);
+        if (harResponse.getStatus() != null)    // the response started, but did not arrive completely
+            return;
+        harResponse.setStatus(0);               // as browsers do
+        harResponse.setStatusText(error);
+        harResponse.setHttpVersion("unknown");
+        harResponse.getContent().setSize(0L);
+        harResponse.getContent().setMimeType("x-unknown");
+        if (harEntry.getRequest().getHttpVersion() == null)
+            harEntry.getRequest().setHttpVersion("unknown");
+        double time = Math.max(0, timeInMs);
+        harEntry.setTime(time);
+        HarTiming harTiming = harEntry.getTimings();
+        harTiming.setBlocked(-1.0);
+        harTiming.setDns(-1.0);
+        harTiming.setConnect(-1.0);
+        harTiming.setSsl(-1.0);
+        harTiming.setSend(0.0);
+        harTiming.setWait(time);
+        harTiming.setReceive(0.0);
+    }
+
+    static HarPage createPageOfRequest(JSONObject params) {
+        HarPage harPage = new HarPage();
+        harPage.setId(UUID.randomUUID().toString());
+        harPage.setTitle(params.optString("documentURL", ""));
+        harPage.setAdditionalField("__frameId", params.optString("frameId", ""));
+        return harPage;
     }
 }

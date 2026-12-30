@@ -6,7 +6,7 @@ import io.cloudbeat.common.har.model.*;
 import io.cloudbeat.common.reporter.model.LogMessage;
 import io.cloudbeat.common.reporter.model.LogSource;
 import io.cloudbeat.common.wrapper.webdriver.AbstractWebDriver;
-import io.cloudbeat.selenium.har.PerformanceLogsToHar;
+import io.cloudbeat.selenium.har.NetworkTraffic;
 import org.openqa.selenium.*;
 import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.devtools.Command;
@@ -38,6 +38,9 @@ public class Selenium4WebDriver implements AbstractWebDriver {
     private boolean isDevToolsNetworkEnabled = false;
     private final Lock consoleLogsLock = new ReentrantLock();
     private final Lock networkLogsLock = new ReentrantLock();
+    private final NetworkTraffic networkTraffic = new NetworkTraffic();
+    /** Whether the browser's performance log is turned on; null until it was asked for the first time. */
+    private Boolean hasPerformanceLog;
     public Selenium4WebDriver(WebDriver driver) {
         this.driver = driver;
         if (driver instanceof HasDevTools) {
@@ -423,28 +426,42 @@ public class Selenium4WebDriver implements AbstractWebDriver {
             }
         }
     }
+    /** The HAR of the page load that has just finished. */
+    @Override
     public HarLog getHarLog() {
         try {
-            if (isSessionClosed(driver))
-                return null;
-            if (!driver.manage().logs().getAvailableLogTypes().contains("performance"))
-                return  null;
-            LogEntries perfLogs = driver.manage().logs().get("performance");
-            if (perfLogs == null)
-                return null;
-            return PerformanceLogsToHar.parse(perfLogs);
+            final LogEntries perfLogs = readPerformanceLog();
+            return perfLogs == null ? null : networkTraffic.ofPageLoad(perfLogs);
         }
         catch (Throwable e) {
-            System.out.println(e);
-            return  null;
+            System.err.println("getHarLog: " + e.toString());
+            return null;
         }
-        /*List<HarEntry> harEntriesCopy = new ArrayList<>();
-        networkLogsLock.lock();
-        harEntriesCopy.addAll(harEntries);
-        harEntries.clear();
-        harEntriesMap.clear();
-        networkLogsLock.unlock();
-        return harEntriesCopy;*/
+    }
+
+    @Override
+    public void keepNetworkTraffic() {
+        final LogEntries perfLogs = readPerformanceLog();
+        if (perfLogs != null)
+            networkTraffic.add(perfLogs);
+    }
+
+    @Override
+    public HarLog takeRestOfNetworkTraffic() {
+        try {
+            keepNetworkTraffic();
+        }
+        catch (Throwable ignore) { }    // the browser may be gone: what was read before is still useful
+        return networkTraffic.takeRest();
+    }
+
+    /** What the browser logged since the last call; null when its performance log is not turned on. */
+    private LogEntries readPerformanceLog() {
+        if (isSessionClosed(driver))
+            return null;
+        if (hasPerformanceLog == null)
+            hasPerformanceLog = driver.manage().logs().getAvailableLogTypes().contains(LogType.PERFORMANCE);
+        return hasPerformanceLog ? driver.manage().logs().get(LogType.PERFORMANCE) : null;
     }
     public String getPageSource() {
         if (isSessionClosed(driver))

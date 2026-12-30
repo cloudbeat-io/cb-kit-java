@@ -1,6 +1,6 @@
 package io.cloudbeat.selenium.har;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import io.cloudbeat.common.har.HarSecrets;
 import io.cloudbeat.common.har.model.*;
 import org.codehaus.jettison.json.JSONException;
 import org.codehaus.jettison.json.JSONObject;
@@ -11,35 +11,39 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 public final class PerformanceLogsToHar {
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     public static HarLog parse(LogEntries perfLogs) {
+        return parse(readEvents(perfLogs), false);
+    }
+
+    /** The page and network events of Chrome's performance log. */
+    static List<JSONObject> readEvents(final Iterable<LogEntry> perfLogs) {
+        final List<JSONObject> events = new ArrayList<>();
+        for (final LogEntry entry : perfLogs) {
+            try {
+                final JSONObject event = new JSONObject(entry.getMessage()).getJSONObject("message");
+                final String method = event.getString("method");
+                if (method.startsWith("Page.") || method.startsWith("Network."))
+                    events.add(event);
+            }
+            catch (JSONException ignore) { }    // not an event we know
+        }
+        return events;
+    }
+
+    /**
+     * @param keepUnanswered whether to keep the requests that have no response yet. They are left out of a page load,
+     *                       but a request that is never answered may be the reason why a test failed.
+     */
+    static HarLog parse(final List<JSONObject> events, final boolean keepUnanswered) {
         Map<String, String> rootFrameMappings = new HashMap<>();
-        List<HarEntry> entriesWithoutPage = new ArrayList<>();
-        List<JSONObject> paramsWithoutPage = new ArrayList<>();
-        List<JSONObject> responsesWithoutPage = new ArrayList<>();
         List<String> ignoredRequests = new ArrayList<>();
         HarLog harLog = new HarLog();
         List<HarPage> harPages = harLog.getPages();
 
-        // reverse the log entries list before processing
-        List<LogEntry> logList = new ArrayList<>();
-        Iterator<LogEntry> iterator = perfLogs.iterator();
-        while (iterator.hasNext())
-            logList.add(iterator.next());
-
-        //for (Iterator<LogEntry> it = perfLogs.iterator(); it.hasNext();) {
-        for (LogEntry entry : logList) {
-            //LogEntry entry = it.next();
+        for (JSONObject message : events) {
             try {
-                JSONObject json = new JSONObject(entry.getMessage());
-                JSONObject message = json.getJSONObject("message");
                 String method = message.getString("method");
-                if (method == null || (!method.startsWith("Page.") && !method.startsWith("Network.")))
-                    continue;
                 JSONObject params = message.getJSONObject("params");
-                boolean containsCookie = params.toString().toLowerCase().contains("cookie");
-                if (containsCookie)
-                    System.out.println("We got cookie");
                 String requestId = params.has("requestId") ?
                         params.getString("requestId") : null;
                 String frameId = params.has("frameId") ?
@@ -63,24 +67,6 @@ public final class PerformanceLogsToHar {
                         harPage.setTitle(title);
                         harPage.setAdditionalField("__frameId", rootFrameId);
                         harLog.getPages().add(harPage);
-                        // do we have any unmapped requests, add them
-                        if (entriesWithoutPage.size() > 0) {
-                            // update pageref
-                            entriesWithoutPage.forEach(harEntry -> harEntry.setPageref(currentPageId));
-                            harLog.getEntries().addAll(entriesWithoutPage);
-
-                            if (paramsWithoutPage.size() > 0)
-                                PopulateDataHelper.populatePageFromFirstRequest(
-                                        harPage, paramsWithoutPage.get(0));
-
-                            // Add unmapped redirects
-                            paramsWithoutPage.forEach(param -> {
-                                try {
-                                    if (param.has("redirectResponse"))
-                                        PopulateDataHelper.populateFromRedirectResponse(harLog, harPage, params);
-                                } catch (JSONException e) {}
-                            });
-                        }
                         break;
                     case "Network.requestWillBeSent":
                         JSONObject request = params.getJSONObject("request");
@@ -89,15 +75,14 @@ public final class PerformanceLogsToHar {
                             ignoredRequests.add(requestId);
                             continue;
                         }
-                        HarPage lastPage = harPages.size() > 0 ? harPages.get(harPages.size() - 1) : null;
+                        // the first request comes before the events of its page, and the page itself may have been
+                        // loaded long ago
+                        if (harPages.isEmpty())
+                            harPages.add(PopulateDataHelper.createPageOfRequest(params));
+                        HarPage lastPage = harPages.get(harPages.size() - 1);
                         HarEntry harEntry = new HarEntry();
                         PopulateDataHelper.populateFromRequestWillBeSent(harEntry, request, params, lastPage);
                         PopulateDataHelper.populateFromRedirectResponse(harLog, lastPage, params);
-                        if (lastPage == null) {
-                            entriesWithoutPage.add(harEntry);
-                            paramsWithoutPage.add(params);
-                            continue;
-                        }
                         harLog.getEntries().add(harEntry);
                         // this is the first request for this page, so set timestamp of page.
                         PopulateDataHelper.populatePageFromFirstRequest(lastPage, params);
@@ -107,16 +92,14 @@ public final class PerformanceLogsToHar {
                          */
                         break;
                     case "Network.responseReceived":
-                        if (harLog.getPages().size() < 1) {
+                        if (harLog.getPages().size() == 0)
                             // we haven't loaded any pages yet.
-                            responsesWithoutPage.add(params);
                             continue;
-                        }
                         if (ignoredRequests.contains(requestId))
                             continue;
                         // retrieve requestId related har entry
                         harEntryByRequestId =
-                                getHarEntryByRequestId(requestId, harLog, entriesWithoutPage);
+                                getHarEntryByRequestId(requestId, harLog);
                         if (!harEntryByRequestId.isPresent())
                             continue;
                         // retrieve current frame related parent page
@@ -133,7 +116,7 @@ public final class PerformanceLogsToHar {
                             continue;
                         }
                         harEntryByRequestId =
-                                getHarEntryByRequestId(requestId, harLog, null);
+                                getHarEntryByRequestId(requestId, harLog);
                         if (!harEntryByRequestId.isPresent())
                             continue;
                         PopulateDataHelper.populateFromRequestWillBeSentExtraInfo(
@@ -146,7 +129,7 @@ public final class PerformanceLogsToHar {
                         if (ignoredRequests.contains(requestId))
                             continue;
                         PopulateDataHelper.populateFromResponseReceivedExtraInfo(
-                                harLog, entriesWithoutPage, params);
+                                harLog, params);
                         break;
                     case "Network.dataReceived":
                         if (harLog.getPages().size() == 0)
@@ -155,7 +138,7 @@ public final class PerformanceLogsToHar {
                         if (ignoredRequests.contains(requestId))
                             continue;
                         harEntryByRequestId =
-                                getHarEntryByRequestId(requestId, harLog, entriesWithoutPage);
+                                getHarEntryByRequestId(requestId, harLog);
                         if (!harEntryByRequestId.isPresent())
                             continue;
                         PopulateDataHelper.populateFromDataReceived(
@@ -170,7 +153,7 @@ public final class PerformanceLogsToHar {
                             continue;
                         }
                         harEntryByRequestId =
-                                getHarEntryByRequestId(requestId, harLog, entriesWithoutPage);
+                                getHarEntryByRequestId(requestId, harLog);
                         if (!harEntryByRequestId.isPresent())
                             continue;
                         PopulateDataHelper.populateOnLoadingFinished(
@@ -196,22 +179,27 @@ public final class PerformanceLogsToHar {
                             continue;
                         }
                         harEntryByRequestId =
-                                getHarEntryByRequestId(requestId, harLog, null);
-                        PopulateDataHelper.populateFromLoadingFailed(
-                                harEntryByRequestId.get(), harLog, params);
+                                getHarEntryByRequestId(requestId, harLog);
+                        if (harEntryByRequestId.isPresent())
+                            PopulateDataHelper.populateFromLoadingFailed(
+                                    harEntryByRequestId.get(), harLog, params);
                         break;
                 }
             }
-            catch (JSONException e) {
-                System.out.println(e.getMessage());
+            catch (JSONException | RuntimeException ignore) {
+                // one event that differs from what we expect must not cost the whole HAR
             }
         }
+        if (keepUnanswered)
+            for (HarEntry entry : harLog.getEntries())
+                PopulateDataHelper.markUnanswered(entry);
         // filter out all entries that are missing the required data
         harLog.setEntries(
                 harLog.getEntries().stream()
                 .filter(e -> e.getRequest().getHttpVersion() != null)
                 .collect(Collectors.toList())
         );
+        HarSecrets.mask(harLog);
         return harLog;
     }
     private static Optional<HarPage> getParentPageByFrameId(
@@ -235,21 +223,12 @@ public final class PerformanceLogsToHar {
 
     private static Optional<HarEntry> getHarEntryByRequestId(
             String requestId,
-            HarLog harLog,
-            List<HarEntry> entriesWithoutPage
+            HarLog harLog
     ) {
-        Optional<HarEntry> harEntryByRequestId = harLog.getEntries()
+        return harLog.getEntries()
                 .stream()
                 .filter(e ->
                         e.getAdditional().getOrDefault("_requestId", "").equals(requestId))
                 .findFirst();
-
-        if (!harEntryByRequestId.isPresent() && entriesWithoutPage != null)
-            return entriesWithoutPage
-                    .stream()
-                    .filter(e ->
-                            e.getAdditional().getOrDefault("_requestId", "").equals(requestId))
-                    .findFirst();
-        return harEntryByRequestId;
     }
 }

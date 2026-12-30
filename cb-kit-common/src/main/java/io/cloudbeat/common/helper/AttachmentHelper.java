@@ -70,7 +70,10 @@ public final class AttachmentHelper {
         }
         return attachment;
     }
+    /** Returns null when no network traffic was recorded, e.g. because the browser's performance log is not turned on. */
     public static Attachment prepareHarAttachment(final HarLog harLog) {
+        if (harLog == null || harLog.getEntries().isEmpty())
+            return null;
         Attachment attachment = new Attachment(AttachmentType.HAR);
         final String fileExtension = "har";
         Path harFilePath = getAttachmentFilePath(attachment, fileExtension);
