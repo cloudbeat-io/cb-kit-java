@@ -146,12 +146,7 @@ public class WebDriverEventHandler {
 
         // get navigation timing metrics
         Map<String, Number> stats = new HashMap<>();
-        try {
-            wrapper.addNavigationTimingStats(stats);
-            wrapper.addDevToolsPerformanceStats(stats);
-            wrapper.disableDevToolsPerformance();
-        }
-        catch (Throwable ignore) {}
+        addPageStats(stats);
 
         /*try {
             wrapper.disableDevToolsNetworkCapturing();
@@ -171,6 +166,18 @@ public class WebDriverEventHandler {
         if (!logs.isEmpty())
             stepResult.addLogs(logs);
         stepResult.addHarAttachment(harLog);
+    }
+
+    private void addPageStats(final Map<String, Number> stats) {
+        try {
+            // while an alert is open, a script would close it before the test can use it
+            if (wrapper.isAlertOpen())
+                return;
+            wrapper.addNavigationTimingStats(stats);
+            wrapper.addDevToolsPerformanceStats(stats);
+            wrapper.disableDevToolsPerformance();
+        }
+        catch (Throwable ignore) {}
     }
 
     private HarLog collectNetworkLogs() {
@@ -274,12 +281,7 @@ public class WebDriverEventHandler {
         // get navigation timing metrics
         final Map<String, Number> stats = new HashMap<>();
 
-        try {
-            wrapper.addNavigationTimingStats(stats);
-            wrapper.addDevToolsPerformanceStats(stats);
-            wrapper.disableDevToolsPerformance();
-        }
-        catch (Throwable ignore) {}
+        addPageStats(stats);
         // get browser or device logs
         final List<LogMessage> logs = collectLogs();
 

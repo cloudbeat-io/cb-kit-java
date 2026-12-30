@@ -31,6 +31,8 @@ public interface AbstractWebDriver {
     default HarLog takeRestOfNetworkTraffic() { return null; }
     public String getScreenshot();
     public String getPageSource();
+    /** Whether the page waits for the answer to an alert. */
+    default boolean isAlertOpen() { return false; }
     /** Whether the wrapped driver is an Appium driver (AppiumDriver, IOSDriver, AndroidDriver…). */
     default boolean isAppiumDriver() { return false; }
 }

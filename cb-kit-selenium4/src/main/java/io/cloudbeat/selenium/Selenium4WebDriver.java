@@ -192,6 +192,19 @@ public class Selenium4WebDriver implements AbstractWebDriver {
             stats.put("transferSize", transferSize.get());
     }
 
+    @Override
+    public boolean isAlertOpen() {
+        if (isAppiumDriver())
+            return false;
+        try {
+            driver.switchTo().alert();
+            return true;
+        }
+        catch (NoAlertPresentException e) {
+            return false;
+        }
+    }
+
     /** With DevTools the kit does not read the browser log, so the test finds all of it there. */
     Logs logsForTest(Logs logs) {
         return isDevToolsConsoleLogsEnabled ? logs : browserLog.forTest(logs);
